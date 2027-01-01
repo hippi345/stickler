@@ -191,6 +191,11 @@ Each release links to full notes on the
 
 ### Fixed
 
+- **Bare `int` and `float` fields on a `StructuredModel` use `NumericComparator`.**
+  They used to keep the type-blind `LevenshteinComparator` from `ComparableField`,
+  so `inf` vs `-inf` and `1000` vs `-1000` scored as similar strings. Upgrade
+  note: scores change for bare numeric fields that did not name a comparator
+  ([#579](https://github.com/awslabs/stickler/issues/579)).
 - **Bounding box mAP counts the boxes of extra and below-threshold list items.**
   The boxes of a predicted item with no ground truth were left out, so invented
   items never lowered `mean_ap`. So were both sides' boxes when an item was

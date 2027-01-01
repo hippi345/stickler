@@ -21,9 +21,10 @@ from stickler.utils.deprecation import warn_once
 from stickler.utils.pair_warnings import warn_if_kept
 
 from .comparable_field import _LEGACY_DEFAULT_THRESHOLD
-from .comparator_registry import get_global_registry
+from .comparator_registry import create_comparator, get_global_registry
 from .optional_annotation import (
     annotation_is_nullable,
+    is_optional_union,
     is_union,
     union_args,
     unwrap_annotated,
@@ -470,7 +471,49 @@ class ConfigurationHelper:
             )
         if ConfigurationHelper._is_exact_collection_field(field_info):
             return ExactComparator(), clip_under_threshold, True
+        numeric = ConfigurationHelper._substitute_numeric_comparator(
+            cls, field_name, field_info
+        )
+        if numeric is not None:
+            return numeric[0], numeric[2], True
         return comparator, clip_under_threshold, False
+
+    @staticmethod
+    def _substitute_numeric_comparator(cls, field_name: str, field_info):
+        """Return ``(comparator, threshold, clip, provenance)`` for numeric fields.
+
+        Bare ``int`` / ``float`` / ``Decimal`` annotations (and ``ComparableField()``
+        on them) used to keep ``ComparableField``'s type-blind
+        ``LevenshteinComparator``, so ``inf`` vs ``-inf`` scored as string edit
+        distance (#579). Match :func:`stickler.auto.inference.infer_field_config`.
+        """
+        from decimal import Decimal
+
+        from stickler.auto.inference import infer_field_config
+        from stickler.decisions.primitives import field_decision_spec
+
+        if field_decision_spec(field_info) is not None:
+            return None
+        ann = ConfigurationHelper.strip_annotation_wrappers(field_info.annotation)
+        if is_optional_union(ann):
+            ann, _ = unwrap_optional(ann)
+            ann = ConfigurationHelper.strip_annotation_wrappers(ann)
+        if ann not in (int, float, Decimal):
+            return None
+        spec = infer_field_config(
+            field_name,
+            field_info,
+            match_threshold=getattr(cls, "match_threshold", None),
+        )
+        if spec.comparator_name != "NumericComparator":
+            return None
+        comparator = create_comparator(spec.comparator_name, spec.comparator_config)
+        return (
+            comparator,
+            spec.threshold,
+            spec.clip_under_threshold,
+            list(spec.provenance),
+        )
 
     @staticmethod
     def _wants_object_grade_comparison(cls, field_name: str, field_info) -> bool:
@@ -1135,6 +1178,20 @@ class ConfigurationHelper:
                 comparator=ExactComparator(),
                 threshold=default_threshold,
                 weight=1.0,
+                comparator_explicit=True,
+            )
+
+        numeric = ConfigurationHelper._substitute_numeric_comparator(
+            cls, field_name, field_info
+        )
+        if numeric is not None:
+            comparator, threshold, clip, _ = numeric
+            return ComparableFieldConfig(
+                annotation=field_info.annotation,
+                comparator=comparator,
+                threshold=threshold,
+                weight=1.0,
+                clip_under_threshold=clip,
                 comparator_explicit=True,
             )
 

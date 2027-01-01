@@ -900,6 +900,9 @@ class StructuredModel(BaseModel):
         for field_name, field_info in cls.model_fields.items():
             if field_name == _EXTRA_FIELDS_KEY:
                 continue
+            numeric = None
+            inferred_threshold = None
+            numeric_provenance: tuple = ()
             # `is_object_grade_annotation`, not the memoised
             # `_wants_object_grade_comparison`: this runs while the class is being
             # built, and caching a False computed from an annotation that has not
@@ -945,6 +948,12 @@ class StructuredModel(BaseModel):
                 comparator = ANLSStarComparator()
             elif ConfigurationHelper._is_exact_collection_field(field_info):
                 comparator = ExactComparator()
+            elif (
+                numeric := ConfigurationHelper._substitute_numeric_comparator(
+                    cls, field_name, field_info
+                )
+            ):
+                comparator, inferred_threshold, _, numeric_provenance = numeric
             else:
                 continue
 
@@ -1025,9 +1034,19 @@ class StructuredModel(BaseModel):
                 if new_metadata is not None:
                     new_metadata["threshold"] = 1.0
 
+            if numeric is not None and not getattr(extra, "_threshold_explicit", False):
+                substituted._threshold = inferred_threshold
+                if new_metadata is not None:
+                    new_metadata["threshold"] = inferred_threshold
+
+            if numeric_provenance:
+                substituted._inferred_provenance = numeric_provenance
+
             if new_metadata is not None:
                 new_metadata["comparator_type"] = comparator.__class__.__name__
-                new_metadata["comparator_name"] = comparator.name
+                new_metadata["comparator_name"] = getattr(
+                    comparator, "name", comparator.__class__.__name__
+                )
                 new_metadata["comparator_config"] = comparator.config or {}
                 new_metadata["clip_under_threshold"] = clip
                 new_metadata["comparator_explicit"] = True
