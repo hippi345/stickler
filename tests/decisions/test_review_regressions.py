@@ -188,10 +188,10 @@ def test_evaluator_format_returns_numeric_metrics_for_document_with_nothing_aske
     )
 
     assert result["overall"] == {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1": 1.0,
-        "accuracy": 1.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "accuracy": 0.0,
         "anls_score": 1.0,
     }
     assert result["fields"] == {}

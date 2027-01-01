@@ -62,11 +62,10 @@ class EvaluatorFormatHelper:
             overall_metrics = EvaluatorFormatHelper._metrics_from_derived(
                 confusion_matrix["overall"]["derived"], overall_score
             )
-        elif EvaluatorFormatHelper._has_decisions(overall_counts):
-            # The same counts, read before the confusion matrix is built, so a
-            # node with a TP, FP or FN gets the same precision and recall with
-            # or without include_confusion_matrix. A TN-only node does not
-            # (#434).
+        elif EvaluatorFormatHelper._has_counts(overall_counts):
+            # The same counts ``compare_recursive`` already produced, so every
+            # node (including all-TN documents) reports the same precision and
+            # recall with or without ``include_confusion_matrix`` (#434).
             overall_metrics = EvaluatorFormatHelper._metrics_from_counts(
                 overall_counts, overall_score, recall_with_fd
             )
@@ -91,7 +90,7 @@ class EvaluatorFormatHelper:
             if field_name in list_fields:
                 # This is a list field - create nested structure expected by tests
                 list_counts = counts_by_field.get(field_name, {}).get("overall")
-                if EvaluatorFormatHelper._has_decisions(list_counts):
+                if EvaluatorFormatHelper._has_counts(list_counts):
                     # Count-based, from the list's own elements. A score
                     # conversion read [A, B] vs [A] (one TP, one FN) as
                     # precision 0.5 and recall 1.0, the wrong way round.
@@ -120,11 +119,18 @@ class EvaluatorFormatHelper:
                     "items": items_metrics,
                 }
             else:
-                # Regular field
-                metrics_helper = MetricsHelper()
-                field_metrics[field_name] = (
-                    metrics_helper.convert_score_to_binary_metrics(score)
-                )
+                field_counts = counts_by_field.get(field_name, {}).get("overall")
+                if EvaluatorFormatHelper._has_counts(field_counts):
+                    field_metrics[field_name] = (
+                        EvaluatorFormatHelper._metrics_from_counts(
+                            field_counts, score, recall_with_fd
+                        )
+                    )
+                else:
+                    metrics_helper = MetricsHelper()
+                    field_metrics[field_name] = (
+                        metrics_helper.convert_score_to_binary_metrics(score)
+                    )
 
         # Flatten confusion matrix fields for evaluator compatibility
         # The evaluator expects direct access like cm["fields"]["name"]["tp"]
@@ -148,12 +154,15 @@ class EvaluatorFormatHelper:
         return formatted
 
     @staticmethod
-    def _has_decisions(counts: Any) -> bool:
-        """Whether a node has a TP, FP or FN to compute precision and recall from.
+    def _has_counts(counts: Any) -> bool:
+        """Whether ``counts`` is a confusion-matrix node from ``compare_recursive``."""
+        return isinstance(counts, dict) and any(
+            k in counts for k in ("tp", "fa", "fd", "fp", "tn", "fn")
+        )
 
-        A node that is only true negatives (both sides empty) has neither, and
-        keeps the score conversion it always had rather than reading 0.0.
-        """
+    @staticmethod
+    def _has_decisions(counts: Any) -> bool:
+        """Whether a node has a TP, FP or FN to compute precision and recall from."""
         return isinstance(counts, dict) and any(
             counts.get(k, 0) for k in ("tp", "fa", "fd", "fn")
         )

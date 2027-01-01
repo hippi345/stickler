@@ -191,6 +191,10 @@ Each release links to full notes on the
 
 ### Fixed
 
+- **`evaluator_format=True` derives per-field precision and recall from counts.**
+  Scalar fields and all-true-negative documents no longer fall back to
+  ``convert_score_to_binary_metrics``, which reported misleading precision and
+  recall from the similarity score alone ([#434](https://github.com/awslabs/stickler/issues/434)).
 - **Bounding box mAP counts the boxes of extra and below-threshold list items.**
   The boxes of a predicted item with no ground truth were left out, so invented
   items never lowered `mean_ap`. So were both sides' boxes when an item was
